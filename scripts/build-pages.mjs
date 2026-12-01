@@ -2,9 +2,9 @@
 // docs/sitemap.xml. Every page is plain HTML in its own language, with the app and its
 // questions described for search engines and AI answers (schema.org JSON-LD), so readers
 // without JavaScript, crawlers and assistants all see the same page.
-import { openSync, readFileSync, readSync, closeSync, writeFileSync } from 'node:fs';
+import { existsSync, openSync, readFileSync, readSync, closeSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ORDER, SAMPLES, SETS, STRINGS } from '../docs/site/strings.mjs';
 import { STUDIO } from '../docs/site/studio.mjs';
 // the studio's version, from the one place it is written
@@ -13,9 +13,10 @@ const VERSION = JSON.parse(readFileSync(new URL('../desktop/src-tauri/tauri.conf
 const docs = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs');
 const css = readFileSync(join(docs, 'site', 'page.css'), 'utf8');
 const { name: NAME, repo: REPO, site: SITE } = STUDIO;
-// The donation page is the same on every studio site; this site only frames it.
-const DONATE = Object.fromEntries(['donate.css', 'donate-lang.html', 'donate-body.html']
-  .map((name) => [name, readFileSync(join(docs, 'site', name), 'utf8').trimEnd()]));
+// The donation page is one for every studio site and lives in studio-hub/site/donate; this site only frames it.
+const DONATE_MODULE = join(process.env.STUDIO_HUB_DIR || join(docs, '..', '..', 'studio-hub'), 'site', 'donate', 'donate.mjs');
+if (!existsSync(DONATE_MODULE)) throw new Error(`[ERROR] ${DONATE_MODULE} not found: set STUDIO_HUB_DIR to the studio-hub checkout`);
+const { donatePage: sharedDonatePage, syncDonateImages } = await import(pathToFileURL(DONATE_MODULE).href);
 
 // The studio family as tabs over the page: the same language on each site.
 const FAMILY = [
@@ -349,29 +350,20 @@ function donatePage() {
   const family = FAMILY
     .map(([id, label, url]) => `    <a href="${url}"${id === STUDIO.id ? ' aria-current="page"' : ''}>${label}</a>`)
     .join('\n');
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Support the work · ${NAME}</title>
-<link rel="canonical" href="${SITE}donate.html" />
-<link rel="icon" type="image/png" href="logo.png" />
-<style>
-${css.trimEnd()}
-.donate,.donate-lang{--bg2:var(--bg);--surface:var(--panel);--surface2:var(--panel-2);--line2:rgba(255,255,255,.14);--ink:var(--text);--body:#c4c4cc;--mut:var(--muted);--faint:#6b6b75;--accent:var(--pink);--accent-ink:#f472b6;--on-accent:#fff;--accent-soft:rgba(236,72,153,.12);--accent-line:rgba(236,72,153,.34);--r:16px;--r2:12px;--r3:8px;--fs-s:13px;--fs-m:15px;--btn:44px;--btn-s:36px;--maxw:900px;--ease:cubic-bezier(.33,1,.68,1);--font:-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans",sans-serif}
-${DONATE['donate.css']}
-.donate .hero .apps{text-align:left}
-</style>
-</head>
-<body data-hub-app="${STUDIO.id}">
-<header>
+  return sharedDonatePage({
+    app: STUDIO.id,
+    title: `Support the work · ${NAME}`,
+    canonical: `${SITE}donate.html`,
+    icon: '<link rel="icon" type="image/png" href="logo.png" />',
+    siteCss: css,
+    tokens: '--bg2:var(--bg);--surface:var(--panel);--surface2:var(--panel-2);--line2:rgba(255,255,255,.14);--ink:var(--text);--body:#c4c4cc;--mut:var(--muted);--faint:#6b6b75;--accent:var(--pink);--accent-ink:#f472b6;--on-accent:#fff;--accent-soft:rgba(236,72,153,.12);--accent-line:rgba(236,72,153,.34);',
+    header: (lang) => `<header>
   <div class="utility"><div class="wrap utility-bar">
     <nav class="family" aria-label="Studios">
 ${family}
     </nav>
     <div class="donate-lang">
-${DONATE['donate-lang.html']}
+${lang}
     </div>
   </div></div>
   <div class="wrap bar">
@@ -379,14 +371,8 @@ ${DONATE['donate-lang.html']}
     <div class="name">${NAME}</div>
     <a class="head-github" href="${REPO}">GitHub${starsBadge('GitHub stars')}</a>
   </div>
-</header>
-
-<main class="wrap donate">
-${DONATE['donate-body.html']}
-</main>
-</body>
-</html>
-`;
+</header>`,
+  });
 }
 
 for (const lang of ORDER) {
@@ -394,7 +380,7 @@ for (const lang of ORDER) {
   console.log(`[OK] docs/${file(lang)}`);
 }
 writeFileSync(join(docs, 'donate.html'), donatePage(), 'utf8');
-console.log('[OK] docs/donate.html');
+console.log(`[OK] docs/donate.html, docs/donate-img (${syncDonateImages(docs).length} pictures)`);
 
 // The sitemap names every language of the page and ties them together, as the pages do.
 const links = [...ORDER.map((code) => `    <xhtml:link rel="alternate" hreflang="${code}" href="${pageUrl(code)}"/>`),
