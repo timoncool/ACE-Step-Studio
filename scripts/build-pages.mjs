@@ -381,6 +381,10 @@ for (const lang of ORDER) {
 }
 writeFileSync(join(docs, 'donate.html'), donatePage(), 'utf8');
 console.log(`[OK] docs/donate.html, docs/donate-img (${syncDonateImages(docs).length} pictures)`);
+// The same donation block on GitHub: the Sponsor button, DONATE.<lang>.md and the README widget.
+const { writeGithubDonate, readmesOf } = await import(pathToFileURL(join(dirname(DONATE_MODULE), 'github.mjs')).href);
+const github = writeGithubDonate(join(docs, '..'), { donatePage: `${SITE}donate.html`, readmes: readmesOf(join(docs, '..')) });
+console.log(`[OK] .github/FUNDING.yml, DONATE (${github.langs.join(', ')}), README donation widget`);
 
 // The sitemap names every language of the page and ties them together, as the pages do.
 const links = [...ORDER.map((code) => `    <xhtml:link rel="alternate" hreflang="${code}" href="${pageUrl(code)}"/>`),
